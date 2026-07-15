@@ -1,0 +1,14 @@
+build/
+*.o
+*.so
+*.a
+*.db
+*.db-journal
+.DS_Store
+.vscode/
+cmake-build-debug/
+cmake-build-release/
+data/
+*.swp
+*.swo
+*~
