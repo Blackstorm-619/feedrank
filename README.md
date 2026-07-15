@@ -148,14 +148,6 @@ curl -X POST http://localhost:8080/posts/1/comments \
 - **Database reads**: O(log n) for indexed lookups
 - **Container startup**: ~2 seconds
 
-## Next Steps
-
-1. ✅ Single-threaded MVP (all 7 functions)
-2. 🔄 Add thread-safe database wrapper with mutexes
-3. 🔄 Cache layer (Redis integration)
-4. 🔄 Authentication (JWT tokens)
-5. 🔄 Load testing (Apache Bench, wrk)
-
 ## License
 
 MIT
