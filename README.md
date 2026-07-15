@@ -101,14 +101,14 @@ Access the API at `http://localhost:8080`
 ```bash
 curl -X POST http://localhost:8080/users \
   -H "Content-Type: application/json" \
-  -d '{"username": "alice"}'
+  -d '{"username": "Annant"}'
 ```
 
 ### Create Post
 ```bash
 curl -X POST http://localhost:8080/posts \
   -H "Content-Type: application/json" \
-  -d '{"user_id": 1, "content": "Hello FeedRank!"}'
+  -d '{"user_id": 1, "content": "Hello FeedRank From IIT H!"}'
 ```
 
 ### Get Feed
