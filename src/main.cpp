@@ -1,35 +1,40 @@
 #include <iostream>
+#include <stdexcept>
+
+#include "api.h"
+#include "config.h"
 #include "database.h"
 #include "feed.h"
-#include "api.h"
 
 int main() {
+    Config config;
     try {
-        // Initialize database
-        std::cout << "Initializing FeedRank..." << std::endl;
-        Database db("feedrank.db");
-        
+        config = Config::fromEnv();
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "Configuration error: " << e.what() << std::endl;
+        return 2;
+    }
+
+    std::cout << "FeedRank starting\n"
+              << "  port        = " << config.port << "\n"
+              << "  db_path     = " << config.db_path << "\n"
+              << "  cors_origin = " << config.cors_origin << "\n"
+              << "  dev_mode    = " << (config.dev_mode ? "on" : "off") << std::endl;
+
+    try {
+        Database db(config.db_path);
         if (!db.initialize()) {
-            std::cerr << "Failed to initialize database" << std::endl;
+            std::cerr << "Failed to initialize database schema" << std::endl;
             return 1;
         }
-        std::cout << "✓ Database initialized" << std::endl;
-        
-        // Create feed manager
+
         FeedManager feed_manager(db);
-        std::cout << "✓ Feed manager created" << std::endl;
-        
-        // Setup and run API
-        FeedRankAPI api(db, feed_manager);
-        std::cout << "✓ API routes configured" << std::endl;
-        std::cout << "\n🚀 Starting FeedRank Server...\n" << std::endl;
-        
-        api.run(8080);
-        
+        FeedRankAPI api(db, feed_manager, config);
+        api.run();
     } catch (const std::exception& e) {
-        std::cerr << "Error: " << e.what() << std::endl;
+        std::cerr << "Fatal: " << e.what() << std::endl;
         return 1;
     }
-    
+
     return 0;
 }

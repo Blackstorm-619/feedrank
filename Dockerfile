@@ -34,11 +34,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=build /src/build/feedrank /usr/local/bin/feedrank
 
+ENV PORT=8080 \
+    DB_PATH=/data/feedrank.db \
+    FEEDRANK_DEV=0
+
 USER feedrank
 WORKDIR /data
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD curl -fsS http://localhost:8080/health || exit 1
+    CMD curl -fsS "http://localhost:${PORT}/health" || exit 1
 
 CMD ["feedrank"]

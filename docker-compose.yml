@@ -8,7 +8,9 @@ services:
       # Named volume: inherits ownership from the image, so the non-root user can write.
       - feedrank-data:/data
     environment:
-      - DB_PATH=/data/feedrank.db
+      DB_PATH: /data/feedrank.db
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      FEEDRANK_DEV: ${FEEDRANK_DEV:-0}
     restart: unless-stopped
     # Healthcheck is defined in the Dockerfile (curl /health).
 

@@ -112,27 +112,6 @@ User Database::getUser(int user_id) {
     return user;
 }
 
-User Database::getUserByUsername(const std::string& username) {
-    const char* sql = "SELECT id, username, created_at FROM users WHERE username = ?;";
-    sqlite3_stmt* stmt;
-    User user = {-1, "", 0};
-    
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return user;
-    }
-    
-    sqlite3_bind_text(stmt, 1, username.c_str(), -1, SQLITE_STATIC);
-    
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-        user.id = sqlite3_column_int(stmt, 0);
-        user.username = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
-        user.created_at = sqlite3_column_int64(stmt, 2);
-    }
-    
-    sqlite3_finalize(stmt);
-    return user;
-}
-
 // ============ POST OPERATIONS ============
 
 int Database::createPost(int user_id, const std::string& content) {
@@ -345,25 +324,6 @@ bool Database::isPostLikedByUser(int post_id, int user_id) {
     return liked;
 }
 
-int Database::getLikeCount(int post_id) {
-    const char* sql = "SELECT COUNT(*) FROM likes WHERE post_id = ?;";
-    sqlite3_stmt* stmt;
-    int count = 0;
-    
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return 0;
-    }
-    
-    sqlite3_bind_int(stmt, 1, post_id);
-    
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-        count = sqlite3_column_int(stmt, 0);
-    }
-    
-    sqlite3_finalize(stmt);
-    return count;
-}
-
 // ============ COMMENT OPERATIONS ============
 
 int Database::addComment(int post_id, int user_id, const std::string& text) {
@@ -430,23 +390,4 @@ std::vector<Comment> Database::getComments(int post_id) {
     
     sqlite3_finalize(stmt);
     return comments;
-}
-
-int Database::getCommentCount(int post_id) {
-    const char* sql = "SELECT COUNT(*) FROM comments WHERE post_id = ?;";
-    sqlite3_stmt* stmt;
-    int count = 0;
-    
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) {
-        return 0;
-    }
-    
-    sqlite3_bind_int(stmt, 1, post_id);
-    
-    if (sqlite3_step(stmt) == SQLITE_ROW) {
-        count = sqlite3_column_int(stmt, 0);
-    }
-    
-    sqlite3_finalize(stmt);
-    return count;
 }

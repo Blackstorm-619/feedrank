@@ -27,8 +27,3 @@ std::vector<Post> FeedManager::getFeed(int limit) {
     
     return feed;
 }
-
-std::vector<Post> FeedManager::getUpdatedFeed(int limit) {
-    // Same as getFeed, but can be called after a like/comment update
-    return getFeed(limit);
-}

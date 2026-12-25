@@ -30,18 +30,6 @@ struct Post {
         double engagement = (likes_count * 2.0) + (comments_count * 3.0);
         return engagement / age_factor;
     }
-    
-    // For max heap comparison
-    bool operator<(const Post& other) const {
-        return getScore() < other.getScore();
-    }
-};
-
-struct Like {
-    int id;
-    int post_id;
-    int user_id;
-    long long created_at;
 };
 
 struct Comment {

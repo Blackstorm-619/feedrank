@@ -41,9 +41,10 @@ target_include_directories(crow SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(crow INTERFACE Boost::headers Threads::Threads)
 
 # ---------------------------------------------------------------------------
-# Core library: database + feed ranking (no HTTP), shared by app and tests.
+# Core library: config + database + feed ranking (no HTTP), shared by app and tests.
 # ---------------------------------------------------------------------------
 add_library(feedrank_core STATIC
+    src/config.cpp
     src/database.cpp
     src/feed.cpp
 )

@@ -5,6 +5,11 @@
 
 #include <ctime>
 
+#include <map>
+#include <stdexcept>
+#include <string>
+
+#include "config.h"
 #include "database.h"
 #include "feed.h"
 #include "models.h"
@@ -21,7 +26,47 @@ Post makePost(int likes, int comments, long long age_seconds) {
     return p;
 }
 
+Config::EnvLookup fakeEnv(std::map<std::string, std::string> vars) {
+    return [vars = std::move(vars)](const char* key) -> const char* {
+        auto it = vars.find(key);
+        return it == vars.end() ? nullptr : it->second.c_str();
+    };
+}
+
 }  // namespace
+
+TEST_CASE("config: defaults when nothing is set") {
+    Config cfg = Config::fromEnv(fakeEnv({}));
+    CHECK(cfg.port == 8080);
+    CHECK(cfg.db_path == "feedrank.db");
+    CHECK(cfg.cors_origin == "http://localhost:5173");
+    CHECK_FALSE(cfg.dev_mode);
+}
+
+TEST_CASE("config: reads all variables") {
+    Config cfg = Config::fromEnv(fakeEnv({{"PORT", "9090"},
+                                          {"DB_PATH", "/tmp/x.db"},
+                                          {"CORS_ORIGIN", "*"},
+                                          {"FEEDRANK_DEV", "TRUE"}}));
+    CHECK(cfg.port == 9090);
+    CHECK(cfg.db_path == "/tmp/x.db");
+    CHECK(cfg.cors_origin == "*");
+    CHECK(cfg.dev_mode);
+}
+
+TEST_CASE("config: empty values fall back to defaults") {
+    Config cfg = Config::fromEnv(fakeEnv({{"PORT", ""}, {"DB_PATH", ""}}));
+    CHECK(cfg.port == 8080);
+    CHECK(cfg.db_path == "feedrank.db");
+}
+
+TEST_CASE("config: invalid values are rejected") {
+    CHECK_THROWS_AS(Config::fromEnv(fakeEnv({{"PORT", "abc"}})), std::invalid_argument);
+    CHECK_THROWS_AS(Config::fromEnv(fakeEnv({{"PORT", "80x"}})), std::invalid_argument);
+    CHECK_THROWS_AS(Config::fromEnv(fakeEnv({{"PORT", "0"}})), std::invalid_argument);
+    CHECK_THROWS_AS(Config::fromEnv(fakeEnv({{"PORT", "70000"}})), std::invalid_argument);
+    CHECK_THROWS_AS(Config::fromEnv(fakeEnv({{"FEEDRANK_DEV", "maybe"}})), std::invalid_argument);
+}
 
 TEST_CASE("score: comments are weighted higher than likes") {
     CHECK(makePost(0, 1, 0).getScore() > makePost(1, 0, 0).getScore());

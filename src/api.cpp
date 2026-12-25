@@ -1,12 +1,23 @@
 #include "api.h"
+#include <cstdint>
 #include <nlohmann/json.hpp>
-#include <iostream>
 
 using json = nlohmann::json;
 
-FeedRankAPI::FeedRankAPI(Database& database, FeedManager& feed_mgr) 
-    : db(database), feed_manager(feed_mgr) {
+FeedRankAPI::FeedRankAPI(Database& database, FeedManager& feed_mgr, const Config& cfg)
+    : db(database), feed_manager(feed_mgr), config(cfg) {
+    setupCors();
     setupRoutes();
+}
+
+void FeedRankAPI::setupCors() {
+    // Crow answers OPTIONS preflights itself; this middleware adds the headers.
+    auto& cors = app.get_middleware<crow::CORSHandler>();
+    cors.global()
+        .origin(config.cors_origin)
+        .methods("GET"_method, "POST"_method, "DELETE"_method, "OPTIONS"_method)
+        .headers("Content-Type")
+        .max_age(600);
 }
 
 void FeedRankAPI::setupRoutes() {
@@ -320,7 +331,6 @@ void FeedRankAPI::setupRoutes() {
     });
 }
 
-void FeedRankAPI::run(int port) {
-    std::cout << "Starting FeedRank API on port " << port << std::endl;
-    app.port(port).multithreaded().run();
+void FeedRankAPI::run() {
+    app.port(static_cast<std::uint16_t>(config.port)).multithreaded().run();
 }
