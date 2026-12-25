@@ -82,7 +82,7 @@ if(FEEDRANK_BUILD_TESTS)
     FetchContent_MakeAvailable(doctest)
 
     add_executable(feedrank_tests tests/test_main.cpp)
-    target_link_libraries(feedrank_tests PRIVATE feedrank_core doctest::doctest)
+    target_link_libraries(feedrank_tests PRIVATE feedrank_core doctest::doctest Threads::Threads)
     target_compile_options(feedrank_tests PRIVATE ${FEEDRANK_WARNINGS})
     add_test(NAME feedrank_tests COMMAND feedrank_tests)
 endif()

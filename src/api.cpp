@@ -1,8 +1,81 @@
 #include "api.h"
+
 #include <cstdint>
+#include <functional>
+#include <iostream>
 #include <nlohmann/json.hpp>
 
 using json = nlohmann::json;
+
+namespace {
+
+crow::response jsonResponse(int code, const json& body) {
+    crow::response res(code, body.dump());
+    res.set_header("Content-Type", "application/json");
+    return res;
+}
+
+crow::response errorResponse(int code, const std::string& message) {
+    return jsonResponse(code, json{{"error", message}});
+}
+
+int httpStatus(DbStatus status) {
+    switch (status) {
+        case DbStatus::Ok: return 200;
+        case DbStatus::NotFound: return 404;
+        case DbStatus::Conflict: return 409;
+        case DbStatus::Forbidden: return 403;
+    }
+    return 500;
+}
+
+/// Parses the request body as JSON; returns nullopt if it is not a JSON object.
+std::optional<json> parseBody(const crow::request& req) {
+    json body = json::parse(req.body, nullptr, /*allow_exceptions=*/false);
+    if (body.is_discarded() || !body.is_object()) return std::nullopt;
+    return body;
+}
+
+/// Reads an integer field; returns nullopt if missing or not an integer.
+std::optional<int> intField(const json& body, const char* key) {
+    auto it = body.find(key);
+    if (it == body.end() || !it->is_number_integer()) return std::nullopt;
+    return it->get<int>();
+}
+
+/// Reads a string field; returns nullopt if missing or not a string.
+std::optional<std::string> stringField(const json& body, const char* key) {
+    auto it = body.find(key);
+    if (it == body.end() || !it->is_string()) return std::nullopt;
+    return it->get<std::string>();
+}
+
+json postJson(const Post& post) {
+    return json{
+        {"id", post.id},
+        {"user_id", post.user_id},
+        {"username", post.username},
+        {"content", post.content},
+        {"likes_count", post.likes_count},
+        {"comments_count", post.comments_count},
+    };
+}
+
+json commentJson(const Comment& comment) {
+    return json{{"id", comment.id}, {"username", comment.username}, {"text", comment.text}};
+}
+
+/// Runs a handler body; unexpected exceptions become a generic 500 (details go to the log).
+crow::response safely(const std::function<crow::response()>& body) {
+    try {
+        return body();
+    } catch (const std::exception& e) {
+        std::cerr << "Unhandled error: " << e.what() << std::endl;
+        return errorResponse(500, "internal server error");
+    }
+}
+
+}  // namespace
 
 FeedRankAPI::FeedRankAPI(Database& database, FeedManager& feed_mgr, const Config& cfg)
     : db(database), feed_manager(feed_mgr), config(cfg) {
@@ -21,313 +94,170 @@ void FeedRankAPI::setupCors() {
 }
 
 void FeedRankAPI::setupRoutes() {
-    // ============ USER ROUTES ============
-    
-    // POST /users - Create a new user
-    CROW_ROUTE(app, "/users").methods("POST"_method)
-    ([this](const crow::request& req) {
-        try {
-            auto body = crow::json::load(req.body);
-            std::string username = body["username"].s();
-            
-            int user_id = db.createUser(username);
-            if (user_id == -1) {
-                return crow::response(400, json({{"error", "Failed to create user"}}).dump());
-            }
-            
-            return crow::response(201, json({
-                {"id", user_id},
-                {"username", username}
-            }).dump());
-        } catch (const std::exception& e) {
-            return crow::response(400, json({{"error", e.what()}}).dump());
-        }
+    // ============ USERS ============
+
+    CROW_ROUTE(app, "/users").methods("POST"_method)([this](const crow::request& req) {
+        return safely([&]() -> crow::response {
+            auto body = parseBody(req);
+            auto username = body ? stringField(*body, "username") : std::nullopt;
+            if (!username) return errorResponse(400, "body must be JSON with a string 'username'");
+
+            auto result = db.createUser(*username);
+            if (!result.ok()) return errorResponse(httpStatus(result.status), result.message);
+            return jsonResponse(201, json{{"id", result.value}, {"username", *username}});
+        });
     });
-    
-    // GET /users/{id} - Get user info
-    CROW_ROUTE(app, "/users/<int>")
-    ([this](int user_id) {
-        User user = db.getUser(user_id);
-        if (user.id == -1) {
-            return crow::response(404, json({{"error", "User not found"}}).dump());
-        }
-        
-        return crow::response(json({
-            {"id", user.id},
-            {"username", user.username}
-        }).dump());
+
+    CROW_ROUTE(app, "/users/<int>")([this](int user_id) {
+        return safely([&]() -> crow::response {
+            auto user = db.getUser(user_id);
+            if (!user) return errorResponse(404, "user not found");
+            return jsonResponse(200, json{{"id", user->id}, {"username", user->username}});
+        });
     });
-    
-    // ============ FEED ROUTES ============
-    
-    // GET /feed?limit=10 - Get personalized feed
-    CROW_ROUTE(app, "/feed")
-    ([this](const crow::request& req) {
-        int limit = 10;
-        auto limit_param = req.url_params.get("limit");
-        if (limit_param) {
-            try {
-                limit = std::stoi(limit_param);
-            } catch (...) {
-                limit = 10;
-            }
-        }
-        
-        std::vector<Post> feed = feed_manager.getFeed(limit);
-        json feed_json = json::array();
-        
-        for (const auto& post : feed) {
-            feed_json.push_back(json({
-                {"id", post.id},
-                {"user_id", post.user_id},
-                {"username", post.username},
-                {"content", post.content},
-                {"likes_count", post.likes_count},
-                {"comments_count", post.comments_count},
-                {"score", post.getScore()}
-            }));
-        }
-        
-        return crow::response(feed_json.dump());
+
+    CROW_ROUTE(app, "/users/<int>/posts")([this](int user_id) {
+        return safely([&]() -> crow::response {
+            if (!db.getUser(user_id)) return errorResponse(404, "user not found");
+            json posts = json::array();
+            for (const auto& post : db.getUserPosts(user_id)) posts.push_back(postJson(post));
+            return jsonResponse(200, posts);
+        });
     });
-    
-    // ============ POST ROUTES ============
-    
-    // POST /posts - Create a new post
-    CROW_ROUTE(app, "/posts").methods("POST"_method)
-    ([this](const crow::request& req) {
-        try {
-            auto body = crow::json::load(req.body);
-            int user_id = body["user_id"].i();
-            std::string content = body["content"].s();
-            
-            User user = db.getUser(user_id);
-            if (user.id == -1) {
-                return crow::response(404, json({{"error", "User not found"}}).dump());
+
+    // ============ FEED ============
+
+    CROW_ROUTE(app, "/feed")([this](const crow::request& req) {
+        return safely([&]() -> crow::response {
+            int limit = 10;
+            if (const char* param = req.url_params.get("limit")) {
+                try {
+                    limit = std::stoi(param);
+                } catch (...) {
+                    limit = 10;
+                }
             }
-            
-            int post_id = db.createPost(user_id, content);
-            if (post_id == -1) {
-                return crow::response(400, json({{"error", "Failed to create post"}}).dump());
+
+            json feed = json::array();
+            for (const auto& post : feed_manager.getFeed(limit)) {
+                json item = postJson(post);
+                item["score"] = post.getScore();
+                feed.push_back(item);
             }
-            
-            Post post = db.getPost(post_id);
-            return crow::response(201, json({
-                {"id", post.id},
-                {"user_id", post.user_id},
-                {"username", post.username},
-                {"content", post.content},
-                {"likes_count", 0},
-                {"comments_count", 0}
-            }).dump());
-        } catch (const std::exception& e) {
-            return crow::response(400, json({{"error", e.what()}}).dump());
-        }
+            return jsonResponse(200, feed);
+        });
     });
-    
-    // GET /posts/{id} - Get post details
-    CROW_ROUTE(app, "/posts/<int>")
-    ([this](int post_id) {
-        Post post = db.getPost(post_id);
-        if (post.id == -1) {
-            return crow::response(404, json({{"error", "Post not found"}}).dump());
-        }
-        
-        std::vector<Comment> comments = db.getComments(post_id);
-        json comments_json = json::array();
-        
-        for (const auto& comment : comments) {
-            comments_json.push_back(json({
-                {"id", comment.id},
-                {"username", comment.username},
-                {"text", comment.text}
-            }));
-        }
-        
-        return crow::response(json({
-            {"id", post.id},
-            {"user_id", post.user_id},
-            {"username", post.username},
-            {"content", post.content},
-            {"likes_count", post.likes_count},
-            {"comments_count", post.comments_count},
-            {"comments", comments_json}
-        }).dump());
+
+    // ============ POSTS ============
+
+    CROW_ROUTE(app, "/posts").methods("POST"_method)([this](const crow::request& req) {
+        return safely([&]() -> crow::response {
+            auto body = parseBody(req);
+            auto user_id = body ? intField(*body, "user_id") : std::nullopt;
+            auto content = body ? stringField(*body, "content") : std::nullopt;
+            if (!user_id || !content) {
+                return errorResponse(400, "body must be JSON with integer 'user_id' and string 'content'");
+            }
+
+            auto result = db.createPost(*user_id, *content);
+            if (!result.ok()) return errorResponse(httpStatus(result.status), result.message);
+
+            auto post = db.getPost(result.value);
+            if (!post) return errorResponse(500, "internal server error");
+            return jsonResponse(201, postJson(*post));
+        });
     });
-    
-    // DELETE /posts/{id} - Delete a post
-    CROW_ROUTE(app, "/posts/<int>").methods("DELETE"_method)
-    ([this](const crow::request& req, int post_id) {
-        try {
-            auto body = crow::json::load(req.body);
-            int user_id = body["user_id"].i();
-            
-            Post post = db.getPost(post_id);
-            if (post.id == -1) {
-                return crow::response(404, json({{"error", "Post not found"}}).dump());
-            }
-            
-            if (post.user_id != user_id) {
-                return crow::response(403, json({{"error", "Unauthorized"}}).dump());
-            }
-            
-            bool success = db.deletePost(post_id, user_id);
-            if (!success) {
-                return crow::response(400, json({{"error", "Failed to delete post"}}).dump());
-            }
-            
-            return crow::response(200, json({{"message", "Post deleted"}}).dump());
-        } catch (const std::exception& e) {
-            return crow::response(400, json({{"error", e.what()}}).dump());
-        }
+
+    CROW_ROUTE(app, "/posts/<int>")([this](int post_id) {
+        return safely([&]() -> crow::response {
+            auto post = db.getPost(post_id);
+            if (!post) return errorResponse(404, "post not found");
+
+            json comments = json::array();
+            for (const auto& comment : db.getComments(post_id)) comments.push_back(commentJson(comment));
+
+            json body = postJson(*post);
+            body["comments"] = comments;
+            return jsonResponse(200, body);
+        });
     });
-    
-    // GET /users/{id}/posts - Get posts by user
-    CROW_ROUTE(app, "/users/<int>/posts")
-    ([this](int user_id) {
-        User user = db.getUser(user_id);
-        if (user.id == -1) {
-            return crow::response(404, json({{"error", "User not found"}}).dump());
-        }
-        
-        std::vector<Post> posts = db.getUserPosts(user_id);
-        json posts_json = json::array();
-        
-        for (const auto& post : posts) {
-            posts_json.push_back(json({
-                {"id", post.id},
-                {"user_id", post.user_id},
-                {"username", post.username},
-                {"content", post.content},
-                {"likes_count", post.likes_count},
-                {"comments_count", post.comments_count}
-            }));
-        }
-        
-        return crow::response(posts_json.dump());
+
+    CROW_ROUTE(app, "/posts/<int>").methods("DELETE"_method)([this](const crow::request& req, int post_id) {
+        return safely([&]() -> crow::response {
+            auto body = parseBody(req);
+            auto user_id = body ? intField(*body, "user_id") : std::nullopt;
+            if (!user_id) return errorResponse(400, "body must be JSON with integer 'user_id'");
+
+            DbStatus status = db.deletePost(post_id, *user_id);
+            if (status == DbStatus::NotFound) return errorResponse(404, "post not found");
+            if (status == DbStatus::Forbidden) return errorResponse(403, "only the author can delete this post");
+            return jsonResponse(200, json{{"message", "Post deleted"}});
+        });
     });
-    
-    // ============ LIKE ROUTES ============
-    
-    // POST /posts/{id}/like - Like a post
-    CROW_ROUTE(app, "/posts/<int>/like").methods("POST"_method)
-    ([this](const crow::request& req, int post_id) {
-        try {
-            auto body = crow::json::load(req.body);
-            int user_id = body["user_id"].i();
-            
-            Post post = db.getPost(post_id);
-            if (post.id == -1) {
-                return crow::response(404, json({{"error", "Post not found"}}).dump());
-            }
-            
-            if (db.isPostLikedByUser(post_id, user_id)) {
-                return crow::response(400, json({{"error", "Post already liked"}}).dump());
-            }
-            
-            bool success = db.likePost(post_id, user_id);
-            if (!success) {
-                return crow::response(400, json({{"error", "Failed to like post"}}).dump());
-            }
-            
-            Post updated_post = db.getPost(post_id);
-            return crow::response(json({
-                {"message", "Post liked"},
-                {"likes_count", updated_post.likes_count}
-            }).dump());
-        } catch (const std::exception& e) {
-            return crow::response(400, json({{"error", e.what()}}).dump());
-        }
+
+    // ============ LIKES ============
+
+    CROW_ROUTE(app, "/posts/<int>/like").methods("POST"_method)([this](const crow::request& req, int post_id) {
+        return safely([&]() -> crow::response {
+            auto body = parseBody(req);
+            auto user_id = body ? intField(*body, "user_id") : std::nullopt;
+            if (!user_id) return errorResponse(400, "body must be JSON with integer 'user_id'");
+
+            auto result = db.likePost(post_id, *user_id);
+            if (!result.ok()) return errorResponse(httpStatus(result.status), result.message);
+            return jsonResponse(200, json{{"message", "Post liked"}, {"likes_count", result.value}});
+        });
     });
-    
-    // POST /posts/{id}/unlike - Unlike a post
-    CROW_ROUTE(app, "/posts/<int>/unlike").methods("POST"_method)
-    ([this](const crow::request& req, int post_id) {
-        try {
-            auto body = crow::json::load(req.body);
-            int user_id = body["user_id"].i();
-            
-            Post post = db.getPost(post_id);
-            if (post.id == -1) {
-                return crow::response(404, json({{"error", "Post not found"}}).dump());
-            }
-            
-            bool success = db.unlikePost(post_id, user_id);
-            if (!success) {
-                return crow::response(400, json({{"error", "Failed to unlike post"}}).dump());
-            }
-            
-            Post updated_post = db.getPost(post_id);
-            return crow::response(json({
-                {"message", "Post unliked"},
-                {"likes_count", updated_post.likes_count}
-            }).dump());
-        } catch (const std::exception& e) {
-            return crow::response(400, json({{"error", e.what()}}).dump());
-        }
+
+    CROW_ROUTE(app, "/posts/<int>/unlike").methods("POST"_method)([this](const crow::request& req, int post_id) {
+        return safely([&]() -> crow::response {
+            auto body = parseBody(req);
+            auto user_id = body ? intField(*body, "user_id") : std::nullopt;
+            if (!user_id) return errorResponse(400, "body must be JSON with integer 'user_id'");
+
+            auto result = db.unlikePost(post_id, *user_id);
+            if (!result.ok()) return errorResponse(httpStatus(result.status), result.message);
+            return jsonResponse(200, json{{"message", "Post unliked"}, {"likes_count", result.value}});
+        });
     });
-    
-    // ============ COMMENT ROUTES ============
-    
-    // POST /posts/{id}/comments - Add comment
-    CROW_ROUTE(app, "/posts/<int>/comments").methods("POST"_method)
-    ([this](const crow::request& req, int post_id) {
-        try {
-            auto body = crow::json::load(req.body);
-            int user_id = body["user_id"].i();
-            std::string text = body["text"].s();
-            
-            Post post = db.getPost(post_id);
-            if (post.id == -1) {
-                return crow::response(404, json({{"error", "Post not found"}}).dump());
+
+    // ============ COMMENTS ============
+
+    CROW_ROUTE(app, "/posts/<int>/comments").methods("POST"_method)([this](const crow::request& req, int post_id) {
+        return safely([&]() -> crow::response {
+            auto body = parseBody(req);
+            auto user_id = body ? intField(*body, "user_id") : std::nullopt;
+            auto text = body ? stringField(*body, "text") : std::nullopt;
+            if (!user_id || !text) {
+                return errorResponse(400, "body must be JSON with integer 'user_id' and string 'text'");
             }
-            
-            int comment_id = db.addComment(post_id, user_id, text);
-            if (comment_id == -1) {
-                return crow::response(400, json({{"error", "Failed to add comment"}}).dump());
-            }
-            
-            User user = db.getUser(user_id);
-            Post updated_post = db.getPost(post_id);
-            
-            return crow::response(201, json({
-                {"id", comment_id},
-                {"username", user.username},
-                {"text", text},
-                {"post_comments_count", updated_post.comments_count}
-            }).dump());
-        } catch (const std::exception& e) {
-            return crow::response(400, json({{"error", e.what()}}).dump());
-        }
+
+            auto result = db.addComment(post_id, *user_id, *text);
+            if (!result.ok()) return errorResponse(httpStatus(result.status), result.message);
+
+            auto post = db.getPost(post_id);
+            json body_json = commentJson(result.value);
+            body_json["post_comments_count"] = post ? post->comments_count : 0;
+            return jsonResponse(201, body_json);
+        });
     });
-    
-    // GET /posts/{id}/comments - Get all comments on post
-    CROW_ROUTE(app, "/posts/<int>/comments")
-    ([this](int post_id) {
-        Post post = db.getPost(post_id);
-        if (post.id == -1) {
-            return crow::response(404, json({{"error", "Post not found"}}).dump());
-        }
-        
-        std::vector<Comment> comments = db.getComments(post_id);
-        json comments_json = json::array();
-        
-        for (const auto& comment : comments) {
-            comments_json.push_back(json({
-                {"id", comment.id},
-                {"username", comment.username},
-                {"text", comment.text}
-            }));
-        }
-        
-        return crow::response(comments_json.dump());
+
+    CROW_ROUTE(app, "/posts/<int>/comments")([this](int post_id) {
+        return safely([&]() -> crow::response {
+            if (!db.getPost(post_id)) return errorResponse(404, "post not found");
+            json comments = json::array();
+            for (const auto& comment : db.getComments(post_id)) comments.push_back(commentJson(comment));
+            return jsonResponse(200, comments);
+        });
     });
-    
-    // ============ HEALTH CHECK ============
-    
-    CROW_ROUTE(app, "/health")
-    ([]() {
-        return crow::response(200, json({{"status", "ok"}}).dump());
+
+    // ============ HEALTH ============
+
+    CROW_ROUTE(app, "/health")([this]() {
+        return safely([&]() -> crow::response {
+            if (!db.ping()) return jsonResponse(503, json{{"status", "degraded"}, {"db", "unreachable"}});
+            return jsonResponse(200, json{{"status", "ok"}, {"db", "ok"}});
+        });
     });
 }
 
