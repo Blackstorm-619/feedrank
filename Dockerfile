@@ -1,29 +1,44 @@
-FROM ubuntu:22.04
+# syntax=docker/dockerfile:1
 
-# Install all required packages
-RUN apt-get update && apt-get install -y \
-    cmake \
-    g++ \
-    sqlite3 \
-    libsqlite3-dev \
-    libboost-all-dev \
-    nlohmann-json3-dev \
+# ---------- Build stage: compile and run unit tests ----------
+FROM debian:bookworm-slim AS build
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        cmake \
+        g++ \
+        make \
+        libsqlite3-dev \
+        libboost-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy Crow header (we'll include it in the source)
-WORKDIR /app
-COPY . .
+WORKDIR /src
+COPY CMakeLists.txt ./
+COPY include ./include
+COPY src ./src
+COPY tests ./tests
 
-# Create Crow header if not present
-RUN mkdir -p /usr/local/include && \
-    (test -f include/crow_all.h && cp include/crow_all.h /usr/local/include/) || true
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build -j"$(nproc)" \
+    && ctest --test-dir build --output-on-failure
 
-# Build
-RUN mkdir -p build && cd build && \
-    cmake .. && \
-    make -j$(nproc)
+# ---------- Runtime stage: binary + minimal runtime libs ----------
+FROM debian:bookworm-slim AS runtime
 
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libsqlite3-0 \
+        curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --no-create-home feedrank \
+    && mkdir -p /data && chown feedrank:feedrank /data
+
+COPY --from=build /src/build/feedrank /usr/local/bin/feedrank
+
+USER feedrank
 WORKDIR /data
 EXPOSE 8080
 
-CMD ["/app/build/feedrank"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD curl -fsS http://localhost:8080/health || exit 1
+
+CMD ["feedrank"]

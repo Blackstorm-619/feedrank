@@ -1,18 +1,16 @@
-version: '3.8'
-
 services:
   feedrank:
     build: .
+    image: feedrank:latest
     ports:
       - "8080:8080"
     volumes:
-      - ./data:/data
+      # Named volume: inherits ownership from the image, so the non-root user can write.
+      - feedrank-data:/data
     environment:
       - DB_PATH=/data/feedrank.db
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 5s
     restart: unless-stopped
+    # Healthcheck is defined in the Dockerfile (curl /health).
+
+volumes:
+  feedrank-data:

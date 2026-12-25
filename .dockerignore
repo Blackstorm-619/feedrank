@@ -1,0 +1,13 @@
+.git
+.vscode
+.idea
+build
+cmake-build-*
+data
+notes
+frontend
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.md
