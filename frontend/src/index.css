@@ -689,3 +689,222 @@ button.action:hover:not(:disabled) {
     transition: none !important;
   }
 }
+
+/* ---------- M8: FLIP rows, drawer, seed ---------- */
+
+/* Rows carry the page colour (invisible) so crossing rows don't show through each other mid-animation. */
+.stream {
+  position: relative;
+}
+
+.post {
+  position: relative;
+  background: var(--bg);
+}
+
+.rank {
+  display: inline-block;
+  transform-origin: left center;
+}
+
+.post-content.is-clickable {
+  cursor: pointer;
+}
+
+.seed.is-armed {
+  color: var(--delta-down);
+  font-weight: 600;
+}
+
+.drawer-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+  animation: fade-in 0.2s ease both;
+}
+
+.drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(500px, 100vw);
+  padding: 22px 28px 40px;
+  overflow-y: auto;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  animation: slide-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+}
+
+.drawer-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.drawer-rank {
+  font-size: 34px;
+}
+
+.drawer-title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.drawer-title time {
+  font-size: 12.5px;
+}
+
+.close-glyph {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.drawer-content {
+  margin: 18px 0 14px;
+  font-size: 20px;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.action.danger {
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.action.danger:hover:not(:disabled),
+.action.danger.is-armed {
+  color: var(--delta-down);
+}
+
+.breakdown {
+  margin-top: 22px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.breakdown-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.breakdown-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.breakdown-score {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.breakdown-formula {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+
+.breakdown-terms {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.breakdown-terms div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.breakdown-terms dt {
+  color: var(--muted);
+}
+
+.breakdown-terms dd {
+  margin: 0;
+}
+
+.comments {
+  margin-top: 22px;
+}
+
+.comments-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.comment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comment {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.comment-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.comment-author {
+  font-weight: 650;
+}
+
+.comment-meta time {
+  font-size: 12px;
+}
+
+.comment-text {
+  margin: 2px 0 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.reply {
+  margin-top: 18px;
+}
+
+.reply-input {
+  min-height: 40px;
+  font-size: 15px;
+}

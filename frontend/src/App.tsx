@@ -5,8 +5,10 @@ import type { FeedPost, Post, User } from './api/types';
 import Composer from './components/Composer';
 import Header from './components/Header';
 import MetricsStrip from './components/MetricsStrip';
+import PostDrawer from './components/PostDrawer';
 import PostItem from './components/PostItem';
 import UsersStrip from './components/UsersStrip';
+import { useFlip } from './hooks/useFlip';
 import { useHealth } from './hooks/useHealth';
 import { useStoredId } from './hooks/useStoredId';
 import { useTheme } from './hooks/useTheme';
@@ -32,9 +34,16 @@ export default function App() {
   const [scoredAt, setScoredAt] = useState(nowSeconds);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [notice, setNotice] = useState<string | null>(null);
+  const [openPostId, setOpenPostId] = useState<number | null>(null);
+  /** Incremented after each successful refresh so the open drawer reloads as well. */
+  const [feedVersion, setFeedVersion] = useState(0);
 
   const prevRanks = useRef<RankMap | null>(null);
   const requestSeq = useRef(0);
+  const streamRef = useRef<HTMLOListElement>(null);
+
+  // Slide rows to their new rank after every re-order (re-baselined when the filter changes).
+  useFlip(streamRef, filterId);
 
   // Transient error line clears itself.
   useEffect(() => {
@@ -68,6 +77,7 @@ export default function App() {
       if (filterId !== null && nextUserPosts === null) setFilterId(null);
       setScoredAt(nowSeconds());
       setStatus('ready');
+      setFeedVersion((v) => v + 1);
     } catch (err) {
       if (seq !== requestSeq.current) return;
       setStatus('error');
@@ -152,11 +162,37 @@ export default function App() {
     [actingId, refresh],
   );
 
+  const seed = useCallback(async (): Promise<string | null> => {
+    try {
+      await api.seed();
+      prevRanks.current = null; // fresh dataset: no rank deltas against the old one
+      setOpenPostId(null);
+      setFilterId(null);
+      await refresh();
+      return null;
+    } catch (err) {
+      const message = errorMessage(err, 'Could not seed demo data');
+      setNotice(message);
+      return message;
+    }
+  }, [refresh]);
+
+  const closeDrawer = useCallback(() => setOpenPostId(null), []);
+  const afterDrawerChange = useCallback(async () => {
+    await refresh();
+  }, [refresh]);
+
   const filteredUser = users.find((u) => u.id === filterId) ?? null;
 
   return (
     <div className="page">
-      <Header health={health} theme={theme} onToggleTheme={toggleTheme} onCreateUser={createUser} />
+      <Header
+        health={health}
+        onSeed={seed}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onCreateUser={createUser}
+      />
 
       <UsersStrip
         users={users}
@@ -197,7 +233,7 @@ export default function App() {
           </p>
         )}
 
-        <ol className="stream">
+        <ol className="stream" ref={streamRef}>
           {rows.map(({ post, rank, delta }) => (
             <PostItem
               key={post.id}
@@ -209,10 +245,23 @@ export default function App() {
               canLike={actingId !== null}
               onToggleLike={toggleLike}
               onFilterUser={setFilterId}
+              onOpen={setOpenPostId}
             />
           ))}
         </ol>
       </main>
+
+      {openPostId !== null && (
+        <PostDrawer
+          postId={openPostId}
+          viewer={actingUser}
+          rank={globalRanks.get(openPostId) ?? null}
+          version={feedVersion}
+          onClose={closeDrawer}
+          onChanged={afterDrawerChange}
+          onFilterUser={setFilterId}
+        />
+      )}
     </div>
   );
 }

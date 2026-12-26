@@ -6,6 +6,8 @@ import { MoonIcon, SunIcon } from './Icons';
 
 interface HeaderProps {
   health: HealthState;
+  /** Wipes and reloads demo data (dev mode only). Resolves to an error message or null. */
+  onSeed: () => Promise<string | null>;
   theme: Theme;
   onToggleTheme: () => void;
   /** Resolves to an error message, or null on success. */
@@ -20,8 +22,10 @@ const healthLabel: Record<HealthState['status'], string> = {
   down: 'API unreachable',
 };
 
-export default function Header({ health, theme, onToggleTheme, onCreateUser }: HeaderProps) {
+export default function Header({ health, onSeed, theme, onToggleTheme, onCreateUser }: HeaderProps) {
   const [open, setOpen] = useState(false);
+  const [seedArmed, setSeedArmed] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +34,24 @@ export default function Header({ health, theme, onToggleTheme, onCreateUser }: H
   useEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
+
+  // Seeding wipes the database, so it takes two clicks; the second must come within 4s.
+  useEffect(() => {
+    if (!seedArmed) return;
+    const t = window.setTimeout(() => setSeedArmed(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [seedArmed]);
+
+  const seed = async () => {
+    if (!seedArmed) {
+      setSeedArmed(true);
+      return;
+    }
+    setSeedArmed(false);
+    setSeeding(true);
+    await onSeed();
+    setSeeding(false);
+  };
 
   const close = () => {
     setOpen(false);
@@ -65,6 +87,17 @@ export default function Header({ health, theme, onToggleTheme, onCreateUser }: H
         </div>
 
         <div className="header-actions">
+          {health.devMode && (
+            <button
+              type="button"
+              className={`text-button muted seed${seedArmed ? ' is-armed' : ''}`}
+              onClick={seed}
+              disabled={seeding}
+              title="Dev only: wipe the database and load demo data"
+            >
+              {seeding ? 'Seeding…' : seedArmed ? 'Wipe & seed?' : 'Seed demo'}
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"

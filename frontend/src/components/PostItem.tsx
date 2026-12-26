@@ -14,6 +14,7 @@ interface PostItemProps {
   canLike: boolean;
   onToggleLike: (post: Post) => void;
   onFilterUser: (userId: number) => void;
+  onOpen: (postId: number) => void;
 }
 
 function DeltaChip({ delta }: { delta: Delta }) {
@@ -40,9 +41,10 @@ export default function PostItem({
   canLike,
   onToggleLike,
   onFilterUser,
+  onOpen,
 }: PostItemProps) {
   return (
-    <li className="post">
+    <li className="post" data-flip-id={post.id}>
       <div className="gutter">
         <span className="rank mono" aria-label={rank === null ? 'unranked' : `rank ${rank}`}>
           {rank === null ? '—' : padRank(rank)}
@@ -68,7 +70,10 @@ export default function PostItem({
           </time>
         </header>
 
-        <p className="post-content">{post.content}</p>
+        {/* Mouse shortcut; the comments button below is the accessible trigger. */}
+        <p className="post-content is-clickable" onClick={() => onOpen(post.id)}>
+          {post.content}
+        </p>
 
         <div className="post-actions">
           <button
@@ -82,10 +87,15 @@ export default function PostItem({
             <HeartIcon filled={post.liked_by_me} />
             <span>{post.likes_count}</span>
           </button>
-          <span className="action" aria-label={`${post.comments_count} comments`}>
+          <button
+            type="button"
+            className="action"
+            onClick={() => onOpen(post.id)}
+            aria-label={`Open discussion (${post.comments_count} comments)`}
+          >
             <CommentIcon />
             <span>{post.comments_count}</span>
-          </span>
+          </button>
         </div>
 
         <ScoreBar post={post} topScore={topScore} scoredAt={scoredAt} />
