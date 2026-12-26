@@ -181,6 +181,7 @@ button:disabled {
 
 .text-button {
   padding: 6px 10px;
+  white-space: nowrap;
   background: none;
   border: 0;
   font-size: 14px;
@@ -674,6 +675,19 @@ button.action:hover:not(:disabled) {
 
   .rank {
     font-size: 24px;
+  }
+
+  .wordmark {
+    font-size: 20px;
+  }
+
+  .header-actions {
+    gap: 0;
+  }
+
+  .header-actions .text-button {
+    padding: 6px 6px;
+    font-size: 13px;
   }
 
   .metric-formula {

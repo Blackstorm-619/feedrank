@@ -19,7 +19,7 @@ constexpr long long kMinute = 60;
 constexpr long long kHour = 60 * kMinute;
 constexpr long long kDay = 24 * kHour;
 
-const std::vector<const char*> kUsers = {"maya", "theo", "priya", "sam", "lena", "omar"};
+const std::vector<const char*> kUsers = {"Chirag", "Rohith", "Naruto", "Ram", "Goku", "Cheeku"};
 
 // Engagement and ages are chosen so scores spread out (roughly 0 to 5) and
 // adding one or two likes visibly changes the order.

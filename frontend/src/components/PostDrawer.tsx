@@ -256,7 +256,9 @@ export default function PostDrawer({
 
             <section className="comments" aria-label="Comments">
               <h3 className="comments-title">
-                {detail.comments.length === 0 ? 'No comments yet' : `${detail.comments.length} comments`}
+                {detail.comments.length === 0
+                  ? 'No comments yet'
+                  : `${detail.comments.length} comment${detail.comments.length === 1 ? '' : 's'}`}
               </h3>
               <ul className="comment-list">
                 {detail.comments.map((c) => (
