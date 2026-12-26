@@ -119,7 +119,8 @@ json userJson(const User& user) {
     return json{{"id", user.id}, {"username", user.username}, {"created_at", user.created_at}};
 }
 
-json postJson(const Post& post, bool liked_by_me) {
+/// Serializes a post. `score` must come from the same `now` snapshot as the rest of the request.
+json postJson(const Post& post, bool liked_by_me, double score) {
     return json{
         {"id", post.id},
         {"user_id", post.user_id},
@@ -128,7 +129,7 @@ json postJson(const Post& post, bool liked_by_me) {
         {"created_at", post.created_at},
         {"likes_count", post.likes_count},
         {"comments_count", post.comments_count},
-        {"score", post.getScore()},
+        {"score", score},
         {"liked_by_me", liked_by_me},
     };
 }
@@ -212,10 +213,11 @@ void FeedRankAPI::setupRoutes() {
             auto viewer = viewerId(req);
             if (!db.getUser(user_id)) notFound("user not found");
 
+            const long long now = unixNow();
             auto liked = viewer ? db.likedPostIds(*viewer) : std::unordered_set<int>{};
             json posts = json::array();
             for (const auto& post : db.getUserPosts(user_id)) {
-                posts.push_back(postJson(post, liked.count(post.id) > 0));
+                posts.push_back(postJson(post, liked.count(post.id) > 0, post.getScore(now)));
             }
             return jsonResponse(200, posts);
         });
@@ -229,11 +231,14 @@ void FeedRankAPI::setupRoutes() {
             if (!limit) invalid("'limit' must be an integer");
             auto viewer = viewerId(req);
 
+            // One timestamp for the whole request: every score in the heap build
+            // and in the response is computed against the same instant.
+            const long long now = unixNow();
             auto liked = viewer ? db.likedPostIds(*viewer) : std::unordered_set<int>{};
             json feed = json::array();
             int rank = 1;
-            for (const auto& post : feed_manager.getFeed(*limit)) {
-                json item = postJson(post, liked.count(post.id) > 0);
+            for (const auto& ranked : feed_manager.getFeed(*limit, now)) {
+                json item = postJson(ranked.post, liked.count(ranked.post.id) > 0, ranked.score);
                 item["rank"] = rank++;
                 feed.push_back(std::move(item));
             }
@@ -252,7 +257,7 @@ void FeedRankAPI::setupRoutes() {
             int id = unwrap(db.createPost(user_id, content));
             auto post = db.getPost(id);
             if (!post) throw std::runtime_error("created post vanished");
-            return jsonResponse(201, postJson(*post, false));
+            return jsonResponse(201, postJson(*post, false, post->getScore(unixNow())));
         });
     });
 
@@ -266,7 +271,7 @@ void FeedRankAPI::setupRoutes() {
             for (const auto& comment : db.getComments(post_id)) comments.push_back(commentJson(comment));
 
             bool liked = viewer && db.isPostLikedByUser(post_id, *viewer);
-            json body = postJson(*post, liked);
+            json body = postJson(*post, liked, post->getScore(unixNow()));
             body["comments"] = std::move(comments);
             return jsonResponse(200, body);
         });
