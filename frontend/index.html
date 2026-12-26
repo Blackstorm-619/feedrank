@@ -4,7 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="FeedRank: a C++ social feed ranked by a bounded max-heap." />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23C8553D'/%3E%3Ctext x='16' y='21.5' font-family='monospace' font-size='15' font-weight='700' text-anchor='middle' fill='%23F7F5F0'%3E01%3C/text%3E%3C/svg%3E"
+    />
     <title>FeedRank</title>
+    <script>
+      // Apply the saved theme before first paint (key matches src/hooks/useTheme.ts).
+      try {
+        if (localStorage.getItem('feedrank.theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -59,6 +59,12 @@ describe('endpoints', () => {
     expect(JSON.parse(init.body as string)).toEqual({ user_id: 2 });
   });
 
+  it('userPosts hits the per-user endpoint with the viewer', async () => {
+    const fetchMock = mockFetch(200, '[]');
+    await api.userPosts(4, 2);
+    expect((fetchMock.mock.calls[0] as unknown[])[0]).toBe('/api/users/4/posts?viewer_id=2');
+  });
+
   it('DELETE carries the user id in the body', async () => {
     const fetchMock = mockFetch(200, '{"id":7,"deleted":true}');
     await api.deletePost(7, 1);

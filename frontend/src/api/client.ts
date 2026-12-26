@@ -97,6 +97,9 @@ export const api = {
 
   createUser: (username: string) => request<User>('/users', { method: 'POST', body: { username } }),
 
+  userPosts: (userId: number, viewerId?: number, signal?: AbortSignal) =>
+    request<Post[]>(`/users/${userId}/posts`, { query: { viewer_id: viewerId }, signal }),
+
   feed: (opts: { limit?: number; viewerId?: number; signal?: AbortSignal } = {}) =>
     request<FeedPost[]>('/feed', {
       query: { limit: opts.limit, viewer_id: opts.viewerId },
