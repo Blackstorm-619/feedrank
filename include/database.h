@@ -6,6 +6,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "models.h"
@@ -60,10 +61,14 @@ public:
     /// @return new user id; Conflict if the username is taken.
     DbResult<int> createUser(const std::string& username);
     std::optional<User> getUser(int user_id);
+    /// All users, oldest first.
+    std::vector<User> listUsers();
 
     // ---- Posts ----
+    /// @param created_at Unix seconds; defaults to now (seeding passes past times).
     /// @return new post id; NotFound if the user does not exist.
-    DbResult<int> createPost(int user_id, const std::string& content);
+    DbResult<int> createPost(int user_id, const std::string& content,
+                             std::optional<long long> created_at = std::nullopt);
     std::optional<Post> getPost(int post_id);
     std::vector<Post> getUserPosts(int user_id);
     std::vector<Post> getAllPosts();
@@ -79,11 +84,17 @@ public:
     ///         Conflict if the user had not liked the post.
     DbResult<int> unlikePost(int post_id, int user_id);
     bool isPostLikedByUser(int post_id, int user_id);
+    /// Ids of every post the user has liked (for "liked by me" flags in one query).
+    std::unordered_set<int> likedPostIds(int user_id);
 
     // ---- Comments ----
     /// @return the created comment; NotFound if post/user missing.
     DbResult<Comment> addComment(int post_id, int user_id, const std::string& text);
     std::vector<Comment> getComments(int post_id);
+
+    // ---- Maintenance ----
+    /// Deletes every row and resets id sequences. Used only by dev seeding.
+    void clearAll();
 
 private:
     class Statement;

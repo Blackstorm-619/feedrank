@@ -16,6 +16,8 @@
 #include "database.h"
 #include "feed.h"
 #include "models.h"
+#include "seed.h"
+#include "validation.h"
 
 namespace {
 
@@ -260,4 +262,114 @@ TEST_CASE("concurrency: parallel writers get unique ids and exact counts") {
     CHECK(f.db.getAllPosts().size() == static_cast<size_t>(kThreads * kPerThread + 1));
     CHECK(f.likes(target) == kThreads);
     CHECK(f.comments(target) == kThreads);
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+TEST_CASE("validation: trim and code point counting") {
+    CHECK(validation::trim("  hi \n\t") == "hi");
+    CHECK(validation::trim("   ").empty());
+    CHECK(validation::codepointCount("abc") == 3);
+    CHECK(validation::codepointCount("h\xC3\xA9llo") == 5);         // é is 2 bytes
+    CHECK(validation::codepointCount("\xF0\x9F\x9A\x80") == 1);     // rocket emoji is 4 bytes
+}
+
+TEST_CASE("validation: usernames") {
+    CHECK_FALSE(validation::checkUsername("maya_01").has_value());
+    CHECK(validation::checkUsername("ab").has_value());
+    CHECK(validation::checkUsername(std::string(33, 'a')).has_value());
+    CHECK(validation::checkUsername("bad name").has_value());
+    CHECK(validation::checkUsername("semi;colon").has_value());
+}
+
+TEST_CASE("validation: text length is measured in characters, not bytes") {
+    CHECK(validation::checkText("", "content", 10).has_value());
+    CHECK_FALSE(validation::checkText("hello", "content", 10).has_value());
+    std::string ten_emoji;
+    for (int i = 0; i < 10; ++i) ten_emoji += "\xF0\x9F\x9A\x80";
+    CHECK_FALSE(validation::checkText(ten_emoji, "content", 10).has_value());
+    CHECK(validation::checkText(ten_emoji + "!", "content", 10).has_value());
+}
+
+TEST_CASE("validation: positive ints and feed limit") {
+    CHECK(validation::parsePositiveInt("42").value() == 42);
+    CHECK_FALSE(validation::parsePositiveInt("0").has_value());
+    CHECK_FALSE(validation::parsePositiveInt("-3").has_value());
+    CHECK_FALSE(validation::parsePositiveInt("+3").has_value());
+    CHECK_FALSE(validation::parsePositiveInt("3x").has_value());
+    CHECK_FALSE(validation::parsePositiveInt("").has_value());
+
+    CHECK(validation::parseFeedLimit(nullptr).value() == validation::kFeedDefaultLimit);
+    CHECK(validation::parseFeedLimit("").value() == validation::kFeedDefaultLimit);
+    CHECK(validation::parseFeedLimit("5").value() == 5);
+    CHECK(validation::parseFeedLimit("0").value() == 1);
+    CHECK(validation::parseFeedLimit("-7").value() == 1);
+    CHECK(validation::parseFeedLimit("100000").value() == validation::kFeedMaxLimit);
+    CHECK(validation::parseFeedLimit("99999999999999999999").value() == validation::kFeedMaxLimit);
+    CHECK_FALSE(validation::parseFeedLimit("ten").has_value());
+    CHECK_FALSE(validation::parseFeedLimit("5abc").has_value());
+}
+
+// ---------------------------------------------------------------------------
+// Listing, liked ids, seeding
+// ---------------------------------------------------------------------------
+
+TEST_CASE("users: listUsers returns everyone in id order") {
+    Fixture f;
+    auto users = f.db.listUsers();
+    REQUIRE(users.size() == 2);
+    CHECK(users[0].username == "alice");
+    CHECK(users[1].username == "bob");
+}
+
+TEST_CASE("likes: likedPostIds returns exactly the user's likes") {
+    Fixture f;
+    const int p1 = f.post(f.alice);
+    const int p2 = f.post(f.alice);
+    f.post(f.alice);
+    REQUIRE(f.db.likePost(p1, f.bob).ok());
+    REQUIRE(f.db.likePost(p2, f.bob).ok());
+
+    auto liked = f.db.likedPostIds(f.bob);
+    CHECK(liked.size() == 2);
+    CHECK(liked.count(p1) == 1);
+    CHECK(liked.count(p2) == 1);
+    CHECK(f.db.likedPostIds(f.alice).empty());
+}
+
+TEST_CASE("posts: explicit created_at is stored") {
+    Fixture f;
+    auto r = f.db.createPost(f.alice, "old", 1000);
+    REQUIRE(r.ok());
+    CHECK(f.db.getPost(r.value).value().created_at == 1000);
+}
+
+TEST_CASE("seed: wipes existing data and loads a ranked, varied dataset") {
+    Fixture f;
+    f.post(f.alice, "will be wiped");
+
+    SeedSummary s = seedDemoData(f.db);
+    CHECK(s.users == 6);
+    CHECK(s.posts == 8);
+    CHECK(s.likes > 0);
+    CHECK(s.comments > 0);
+
+    auto users = f.db.listUsers();
+    REQUIRE(users.size() == 6);
+    CHECK(users[0].id == 1);  // id sequences were reset
+    CHECK(f.db.getAllPosts().size() == 8);
+
+    // Scores must spread out so the demo feed is not a flat tie.
+    FeedManager feed(f.db);
+    auto top = feed.getFeed(8);
+    REQUIRE(top.size() == 8);
+    CHECK(top.front().getScore() > top.back().getScore());
+    for (std::size_t i = 1; i < top.size(); ++i) CHECK(top[i - 1].getScore() >= top[i].getScore());
+
+    // Seeding twice is safe and yields the same shape.
+    SeedSummary again = seedDemoData(f.db);
+    CHECK(again.posts == s.posts);
+    CHECK(again.likes == s.likes);
 }

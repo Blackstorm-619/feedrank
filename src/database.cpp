@@ -258,17 +258,32 @@ std::optional<User> Database::getUser(int user_id) {
     return user;
 }
 
+std::vector<User> Database::listUsers() {
+    std::lock_guard<std::mutex> lock(db_mutex);
+    Statement stmt(db, "SELECT id, username, created_at FROM users ORDER BY id ASC;");
+    std::vector<User> users;
+    while (stmt.next()) {
+        User user;
+        user.id = stmt.columnInt(0);
+        user.username = stmt.columnText(1);
+        user.created_at = stmt.columnInt64(2);
+        users.push_back(std::move(user));
+    }
+    return users;
+}
+
 // ===========================================================================
 // Posts
 // ===========================================================================
 
-DbResult<int> Database::createPost(int user_id, const std::string& content) {
+DbResult<int> Database::createPost(int user_id, const std::string& content,
+                                   std::optional<long long> created_at) {
     std::lock_guard<std::mutex> lock(db_mutex);
     if (!userExists(user_id)) {
         return DbResult<int>::failure(DbStatus::NotFound, "user not found");
     }
     Statement stmt(db, "INSERT INTO posts (user_id, content, created_at) VALUES (?, ?, ?);");
-    stmt.bind(1, user_id).bind(2, content).bind(3, now());
+    stmt.bind(1, user_id).bind(2, content).bind(3, created_at.value_or(now()));
     if (stmt.write() != SQLITE_DONE) {
         return DbResult<int>::failure(DbStatus::NotFound, "user not found");
     }
@@ -377,6 +392,15 @@ bool Database::isPostLikedByUser(int post_id, int user_id) {
     return stmt.next();
 }
 
+std::unordered_set<int> Database::likedPostIds(int user_id) {
+    std::lock_guard<std::mutex> lock(db_mutex);
+    Statement stmt(db, "SELECT post_id FROM likes WHERE user_id = ?;");
+    stmt.bind(1, user_id);
+    std::unordered_set<int> ids;
+    while (stmt.next()) ids.insert(stmt.columnInt(0));
+    return ids;
+}
+
 // ===========================================================================
 // Comments
 // ===========================================================================
@@ -432,4 +456,16 @@ std::vector<Comment> Database::getComments(int post_id) {
         comments.push_back(std::move(comment));
     }
     return comments;
+}
+
+// ===========================================================================
+// Maintenance
+// ===========================================================================
+
+void Database::clearAll() {
+    std::lock_guard<std::mutex> lock(db_mutex);
+    Transaction tx(*this);
+    exec("DELETE FROM likes; DELETE FROM comments; DELETE FROM posts; DELETE FROM users;");
+    exec("DELETE FROM sqlite_sequence;");
+    tx.commit();
 }
